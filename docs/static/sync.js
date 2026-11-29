@@ -12,6 +12,8 @@
     // Web client ID (auto created by Google Service): dipakai login Google di APK
     const GOOGLE_WEB_CLIENT_ID = "916060792654-q1pesh33ffqss9mo69a0jaj9t2aopm2i.apps.googleusercontent.com";
     const KUNCI_SESI = "myhabit_sync_v1";
+    // uid akun pemilik data yang sedang ada di perangkat ini (supaya data akun A tidak terkirim ke akun B)
+    const KUNCI_PEMILIK = "myhabit_data_owner";
     const urlDokumen = (uid) =>
         `https://firestore.googleapis.com/v1/projects/${FIREBASE.projectId}/databases/(default)/documents/users/${uid}`;
 
@@ -36,6 +38,13 @@
         if (/PERMISSION_DENIED/.test(kode)) return "Access denied by the database rules.";
         if (/INVALID_IDP_RESPONSE|INVALID_ID_TOKEN/.test(kode)) return "Google sign-in was rejected. Please try again.";
         return kode;
+    }
+
+    function kosongkanDataPerangkat() {
+        window.MyHabitData.impor({
+            app: "my-habit",
+            data: { seq: { habit: 0, todo: 0, note: 0, project: 0 }, habits: [], todos: [], notes: [], projects: [] },
+        });
     }
 
     function dataKosong(data) {
@@ -94,6 +103,16 @@
         });
         const hasil = await res.json();
         if (!res.ok) throw new Error(pesanError(hasil));
+
+        // data di perangkat ini milik akun lain → jangan dikirim ke akun ini, ganti dengan data akun ini
+        const pemilik = localStorage.getItem(KUNCI_PEMILIK);
+        const gantiAkun = pemilik && pemilik !== hasil.localId;
+        if (gantiAkun) {
+            sedangTerapkan = true;
+            kosongkanDataPerangkat();
+            sedangTerapkan = false;
+        }
+        localStorage.setItem(KUNCI_PEMILIK, hasil.localId);
 
         sesi = {
             uid: hasil.localId,
@@ -163,23 +182,94 @@
         sesi.kotor = false;
     }
 
+    // ---------- indikator loading sync ----------
+    //   - layar penuh (tidak bisa diklik): saat login, buka aplikasi, Sync now, dan mengganti data dari akun
+    //   - label kecil di bawah: saat mengirim perubahan di belakang layar
+    let indikator = null;
+    let timerSelesai = null;
+
+    function siapkanIndikator() {
+        if (indikator || !document.body) return indikator;
+        const gaya = document.createElement("style");
+        gaya.textContent = `
+            .mh-sync-layar { position: fixed; inset: 0; z-index: 9999; display: none; place-items: center;
+                background: rgba(15, 15, 20, .45); backdrop-filter: blur(2px); }
+            .mh-sync-layar.show { display: grid; }
+            .mh-sync-kotak { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-radius: 16px;
+                background: #fff; color: #111; font: 500 14px "Outfit", system-ui, sans-serif;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+            .mh-sync-pil { position: fixed; left: 50%; bottom: 20px; z-index: 9998; display: none; align-items: center;
+                gap: 8px; padding: 8px 14px; border-radius: 999px; transform: translateX(-50%);
+                background: #111; color: #fff; font: 13px "Outfit", system-ui, sans-serif;
+                box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+            .mh-sync-pil.show { display: flex; }
+            .mh-sync-putar { width: 20px; height: 20px; border-radius: 50%; border: 3px solid rgba(123, 28, 255, .25);
+                border-top-color: #7b1cff; animation: mh-putar .8s linear infinite; }
+            .mh-sync-pil .mh-sync-putar { width: 14px; height: 14px; border-width: 2px;
+                border-color: rgba(255, 255, 255, .3); border-top-color: #fff; }
+            .mh-sync-pil.selesai .mh-sync-putar { display: none; }
+            @keyframes mh-putar { to { transform: rotate(360deg); } }`;
+        document.head.appendChild(gaya);
+
+        const layar = document.createElement("div");
+        layar.className = "mh-sync-layar";
+        layar.innerHTML = '<div class="mh-sync-kotak"><span class="mh-sync-putar"></span><span></span></div>';
+        const pil = document.createElement("div");
+        pil.className = "mh-sync-pil";
+        pil.innerHTML = '<span class="mh-sync-putar"></span><span></span>';
+        document.body.append(layar, pil);
+        indikator = { layar, pil };
+        return indikator;
+    }
+
+    function tampilkanLoading(teks, layarPenuh) {
+        const el = siapkanIndikator();
+        if (!el) return;
+        clearTimeout(timerSelesai);
+        if (layarPenuh) {
+            el.layar.lastElementChild.lastElementChild.textContent = teks;
+            el.layar.classList.add("show");
+            el.pil.classList.remove("show");
+        } else if (!el.layar.classList.contains("show")) {
+            el.pil.lastElementChild.textContent = teks;
+            el.pil.classList.remove("selesai");
+            el.pil.classList.add("show");
+        }
+    }
+
+    function sembunyikanLoading(teksSelesai) {
+        const el = siapkanIndikator();
+        if (!el) return;
+        el.layar.classList.remove("show");
+        if (!teksSelesai) return el.pil.classList.remove("show");
+        el.pil.lastElementChild.textContent = teksSelesai;
+        el.pil.classList.add("show", "selesai");
+        timerSelesai = setTimeout(() => el.pil.classList.remove("show"), 1500);
+    }
+
     function terapkanDariServer(server) {
+        tampilkanLoading("Loading your data…", true);
         sedangTerapkan = true;
         window.MyHabitData.impor(server.data);
         sesi.versiServer = server.versi;
         sesi.kotor = false;
         sesi.terakhirSync = Date.now();
         simpanSesi();
+        localStorage.setItem(KUNCI_PEMILIK, sesi.uid);
         location.reload();
     }
 
     // ---------- 4) sinkronisasi: siapa yang lebih baru, itu yang dipakai ----------
-    async function sync() {
+    // layarPenuh = true → layar dikunci sampai sync selesai, supaya data tidak berubah di tengah proses
+    async function sync(layarPenuh) {
+        layarPenuh = layarPenuh === true;
         if (!sesi || sedangSync || !navigator.onLine) return;
         sedangSync = true;
         adaPerubahanSaatSync = false;
         syncTerakhirDicoba = Date.now();
         tampilkanStatus("Syncing…");
+        tampilkanLoading("Syncing…", layarPenuh);
+        let berhasil = false;
         try {
             const server = await ambilDariServer();
 
@@ -207,17 +297,19 @@
             sesi.terakhirSync = Date.now();
             simpanSesi();
             tampilkanStatus();
+            berhasil = true;
         } catch (err) {
             tampilkanStatus(navigator.onLine ? "Sync failed: " + err.message : "Offline — will sync later");
         } finally {
             sedangSync = false;
+            if (!sedangTerapkan) sembunyikanLoading(berhasil ? "Synced ✓" : (navigator.onLine ? "Sync failed" : "Offline"));
             if (sesi && sesi.kotor && adaPerubahanSaatSync) jadwalkanKirim();
         }
     }
 
     function jadwalkanKirim() {
         clearTimeout(timerKirim);
-        timerKirim = setTimeout(sync, 2500);
+        timerKirim = setTimeout(() => sync(false), 2500);
     }
 
     // setiap data berubah (dari localapi.js) → tandai & kirim beberapa detik kemudian
@@ -230,9 +322,9 @@
         else jadwalkanKirim();
     });
 
-    window.addEventListener("online", sync);
+    window.addEventListener("online", () => sync(false));
     document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && Date.now() - syncTerakhirDicoba > 20000) sync();
+        if (document.visibilityState === "visible" && Date.now() - syncTerakhirDicoba > 20000) sync(false);
     });
 
     // ---------- 5) tombol & tampilan di menu "Your data" ----------
@@ -241,10 +333,13 @@
         tombol.disabled = true;
         tampilkanStatus(window.pywebview ? "Finish signing in in your browser…" : "Signing in…");
         try {
-            await masukFirebase(await ambilIdTokenGoogle());
+            const idToken = await ambilIdTokenGoogle();
+            tampilkanLoading("Signing in…", true);
+            await masukFirebase(idToken);
             tampilkanStatus();
-            await sync();
+            await sync(true);
         } catch (err) {
+            sembunyikanLoading();
             tampilkanStatus(err.message);
         } finally {
             tombol.disabled = false;
@@ -308,12 +403,20 @@
     function pasangTombol() {
         const pasang = (id, fungsi) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fungsi); };
         pasang("signInBtn", masuk);
-        pasang("syncNowBtn", sync);
-        pasang("signOutBtn", () => {
-            if (confirm("Sign out? Your data stays on this device, but it will no longer sync.")) keluar();
+        pasang("syncNowBtn", () => sync(true));
+        pasang("signOutBtn", async () => {
+            if (!confirm("Sign out?\n\nYour data stays on this device. If you sign in with another account, " +
+                "this device will switch to that account's data.")) return;
+            // kirim perubahan terakhir dulu supaya tidak ada yang tertinggal di perangkat
+            if (sesi && sesi.kotor) {
+                await sync(true);
+                if (sesi && sesi.kotor && !confirm("Some changes haven't been synced yet (offline?).\n" +
+                    "Sign out anyway? Those changes will stay only on this device.")) return;
+            }
+            keluar();
         });
         tampilkanStatus();
-        if (sesi) sync();
+        if (sesi) sync(true);
     }
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pasangTombol);

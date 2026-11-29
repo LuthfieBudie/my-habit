@@ -14,6 +14,7 @@ const addModal = $("addModal");
 const addForm  = $("addForm");
 const addName  = $("addName");
 const addTimes = $("addTimes");
+const addTimesMonth = $("addTimesMonth");
 const addDate  = $("addDate");
 const addError = $("addError");
 
@@ -82,6 +83,50 @@ function centangSeminggu(habit, d) {
     const awal = toKey(seninDari(d));
     const akhir = toKey(tambahHari(seninDari(d), 6));
     return habit.checks.filter((k) => k >= awal && k <= akhir).length;
+}
+
+// habit dengan target jumlah per periode: "X / week" atau "X / month"
+function pakaiKuota(habit) {
+    return habit.schedule_type === "per_week" || habit.schedule_type === "per_month";
+}
+
+function kuotaHabit(habit) {
+    return habit.schedule_type === "per_month" ? habit.times_per_month : habit.times_per_week;
+}
+
+function centangSebulan(habit, d) {
+    const awalKey = toKey(new Date(d.getFullYear(), d.getMonth(), 1));
+    const akhirKey = toKey(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+    return habit.checks.filter((key) => key >= awalKey && key <= akhirKey).length;
+}
+
+function centangPeriode(habit, d) {
+    return habit.schedule_type === "per_month" ? centangSebulan(habit, d) : centangSeminggu(habit, d);
+}
+
+function kuotaPenuh(habit, d) {
+    return pakaiKuota(habit) && centangPeriode(habit, d) >= kuotaHabit(habit);
+}
+
+function hitungPerBulan(habit, awal, akhir) {
+    const x = habit.times_per_month;
+    const hariPerBulan = {};
+    for (let d = new Date(awal); d <= akhir; d = tambahHari(d, 1)) {
+        if (!isAktif(habit, d)) continue;
+        const kunci = d.getFullYear() + "-" + d.getMonth();
+        hariPerBulan[kunci] = (hariPerBulan[kunci] || 0) + 1;
+    }
+
+    let target = 0;
+    let selesai = 0;
+    Object.entries(hariPerBulan).forEach(([kunci, hari]) => {
+        const [y, m] = kunci.split("-").map(Number);
+        const jumlahHari = new Date(y, m + 1, 0).getDate();
+        const sudah = Math.min(centangSebulan(habit, new Date(y, m, 1)), x);
+        target += x * (hari / jumlahHari);
+        selesai += sudah * (hari / jumlahHari);
+    });
+    return { target, selesai };
 }
 
 // berapa hari berturut-turut habit ini dikerjakan (hari di luar jadwal dilewati)
@@ -309,7 +354,7 @@ function buatSel(habit, d) {
         if (habit.checks.includes(key)) {
             sel.classList.add("done");
             if (d.getDate() % 3 === 0) sel.classList.add("soft");   // variasi warna
-        } else if (isTerjadwal(habit, d) && habit.schedule_type !== "per_week") {
+        } else if (isTerjadwal(habit, d) && !pakaiKuota(habit)) {
             sel.classList.add("miss");
         }
     }
@@ -326,8 +371,9 @@ function buatTombol(habit) {
 
     const key = toKey(hariIni);
     const sudah = habit.checks.includes(key);
-    const perMinggu = habit.schedule_type === "per_week";
-    const mingguIni = centangSeminggu(habit, hariIni);
+    const perMinggu = pakaiKuota(habit);
+    const mingguIni = centangPeriode(habit, hariIni);
+    const kuota = kuotaHabit(habit);
 
     // tidak bisa check-in hari ini?
     let alasan = "";
@@ -337,8 +383,8 @@ function buatTombol(habit) {
         alasan = habit.schedule_type === "once" && habit.start_date > key
             ? `On ${formatTanggal(habit.start_date)}`
             : "Not today";
-    } else if (perMinggu && !sudah && mingguIni >= habit.times_per_week) {
-        alasan = "Weekly goal reached";
+    } else if (perMinggu && !sudah && mingguIni >= kuota) {
+        alasan = habit.schedule_type === "per_month" ? "Monthly goal reached" : "Weekly goal reached";
     }
 
     if (alasan && !sudah) {
@@ -352,11 +398,11 @@ function buatTombol(habit) {
         btn.classList.add("done");
         btn.innerHTML = `<span class="ci-check">✓</span>`;
         const streak = hitungStreak(habit);
-        const tambahan = perMinggu ? `${mingguIni} / ${habit.times_per_week}` : streak > 1 ? `x ${streak}` : "";
+        const tambahan = perMinggu ? `${mingguIni} / ${kuota}` : streak > 1 ? `x ${streak}` : "";
         if (tambahan) btn.insertAdjacentHTML("beforeend", `<span class="ci-times">${tambahan}</span>`);
         btn.title = "Tap again to undo";
     } else {
-        btn.textContent = perMinggu ? `Check-In · ${mingguIni}/${habit.times_per_week}` : "Check-In";
+        btn.textContent = perMinggu ? `Check-In · ${mingguIni}/${kuota}` : "Check-In";
     }
 
     btn.addEventListener("click", () => checkIn(habit));
@@ -368,8 +414,8 @@ function renderProgress() {
     const key = toKey(hariIni);
     const hariIniSaja = habits.filter((h) => {
         if (!isTerjadwal(h, hariIni)) return false;
-        if (h.schedule_type === "per_week" && !h.checks.includes(key)) {
-            return centangSeminggu(h, hariIni) < h.times_per_week;   // target minggu tercapai → tidak dihitung
+        if (pakaiKuota(h) && !h.checks.includes(key)) {
+            return !kuotaPenuh(h, hariIni);   // target minggu tercapai → tidak dihitung
         }
         return true;
     });
@@ -410,6 +456,7 @@ function nilaiRadio(nama) {
 function aturForm() {
     const jadwal = nilaiRadio("addSchedule");
     $("perWeekBox").classList.toggle("show", jadwal === "per_week");
+    $("perMonthBox").classList.toggle("show", jadwal === "per_month");
     $("onceBox").classList.toggle("show", jadwal === "once");
 }
 
@@ -433,6 +480,7 @@ function bukaModal(habit = null) {
         addName.value = habit.name;
         if (!rentang) document.querySelector(`input[name="addSchedule"][value="${habit.schedule_type}"]`).checked = true;
         if (habit.times_per_week) addTimes.value = habit.times_per_week;
+        if (habit.times_per_month) addTimesMonth.value = habit.times_per_month;
         if (habit.schedule_type === "once") addDate.value = habit.start_date;
         document.querySelector(`input[name="addPriority"][value="${habit.priority}"]`).checked = true;
     }
@@ -473,6 +521,7 @@ addForm.addEventListener("submit", async (e) => {
             name: addName.value.trim(),
             schedule_type: jadwal,
             times_per_week: jadwal === "per_week" ? Number(addTimes.value) : null,
+            times_per_month: jadwal === "per_month" ? Number(addTimesMonth.value) : null,
             start_date: jadwal === "once" ? addDate.value : (lama && lama.schedule_type === "once" ? toKey(hariIni) : mulai),
             end_date: jadwal === "once" ? addDate.value : null,
             priority: nilaiRadio("addPriority")
@@ -589,6 +638,12 @@ function tanggalPertama(habit) {
 
 // ---------- STREAK: berturut-turut tanpa bolong (bolong = mulai lagi dari 0) ----------
 function renderStreak(habit) {
+    if (habit.schedule_type === "per_month") {
+        const { sekarang, terpanjang } = streakBulanan(habit);
+        $("statStreak").innerHTML = `${sekarang}<small>mo</small>`;
+        $("statStreakFoot").innerHTML = `Longest: <b>${terpanjang} mo</b>`;
+        return;
+    }
     if (habit.schedule_type === "per_week") {
         // habit "X kali per minggu" dihitung per MINGGU yang targetnya tercapai
         const { sekarang, terpanjang } = streakMingguan(habit);
@@ -635,6 +690,25 @@ function streakMingguan(habit) {
             terpanjang = Math.max(terpanjang, jalan);
         } else if (senin.getTime() !== mingguIni) {
             jalan = 0;   // minggu ini belum selesai → belum dianggap putus
+        }
+    }
+    return { sekarang: jalan, terpanjang };
+}
+
+function streakBulanan(habit) {
+    const awal = tanggalPertama(habit);
+    if (!awal) return { sekarang: 0, terpanjang: 0 };
+
+    let terpanjang = 0;
+    let jalan = 0;
+    const bulanIni = new Date(hariIni.getFullYear(), hariIni.getMonth(), 1).getTime();
+
+    for (let b = new Date(awal.getFullYear(), awal.getMonth(), 1); b <= hariIni; b = new Date(b.getFullYear(), b.getMonth() + 1, 1)) {
+        if (centangSebulan(habit, b) >= habit.times_per_month) {
+            jalan++;
+            terpanjang = Math.max(terpanjang, jalan);
+        } else if (b.getTime() !== bulanIni) {
+            jalan = 0;
         }
     }
     return { sekarang: jalan, terpanjang };
@@ -690,6 +764,7 @@ function renderGoal(habit) {
 // target & selesai dari tanggal awal sampai akhir (sama seperti hitungHabit di dashboard)
 function hitungHabit(habit, awal, akhir) {
     if (habit.schedule_type === "per_week") return hitungPerMinggu(habit, awal, akhir);
+    if (habit.schedule_type === "per_month") return hitungPerBulan(habit, awal, akhir);
 
     let target = 0;
     let selesai = 0;
