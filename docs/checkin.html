@@ -53,6 +53,40 @@
 
         <h2 class="ci-section">Schedule</h2>
         <div class="ci-grid" id="scheduleGrid"></div>
+
+        <!-- kalender + catatan per tanggal (data sama dengan Notes di dashboard) -->
+        <h2 class="ci-section">Calendar</h2>
+        <section class="ci-cal-wrap">
+            <div class="ci-cal">
+                <div class="ci-cal-glow"></div>
+                <div class="ci-cal-head">
+                    <button type="button" class="ci-cal-nav" id="calPrev" aria-label="Previous month">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <b id="calTitle"></b>
+                    <button type="button" class="ci-cal-nav" id="calNext" aria-label="Next month">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                    </button>
+                </div>
+                <div class="ci-cal-days">
+                    <span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span>
+                </div>
+                <div class="ci-cal-grid" id="calGrid"></div>
+            </div>
+
+            <div class="ci-notes">
+                <div class="ci-notes-head">
+                    <b id="notesTitle"></b>
+                    <span id="notesCount"></span>
+                </div>
+                <ul class="ci-notes-list" id="notesList"></ul>
+                <form class="ci-notes-form" id="noteForm">
+                    <textarea id="noteInput" rows="2" maxlength="2000" placeholder="New note…"></textarea>
+                    <button type="submit" class="ci-notes-add">Add</button>
+                </form>
+                <p class="ci-error" id="noteError"></p>
+            </div>
+        </section>
     </main>
 
     <!-- ===== DETAIL HABIT (muncul saat kartu diketuk) ===== -->
@@ -129,11 +163,15 @@
                 <label><input type="radio" name="addSchedule" value="everyday" checked><span>Everyday</span></label>
                 <label><input type="radio" name="addSchedule" value="weekday"><span>Weekday</span></label>
                 <label><input type="radio" name="addSchedule" value="per_week"><span>X / week</span></label>
+                <label><input type="radio" name="addSchedule" value="per_month"><span>X / month</span></label>
                 <label><input type="radio" name="addSchedule" value="once"><span>Once</span></label>
             </div>
 
             <div class="ci-extra" id="perWeekBox">
                 <input type="number" id="addTimes" min="1" max="7" value="3"> <span>times per week</span>
+            </div>
+            <div class="ci-extra" id="perMonthBox">
+                <input type="number" id="addTimesMonth" min="1" max="31" value="1"> <span>times per month</span>
             </div>
             <div class="ci-extra" id="onceBox">
                 <input type="date" id="addDate">
@@ -156,6 +194,7 @@
     <script src="static/pwa.js"></script>
     <script src="static/offline.js"></script>
     <script src="static/checkin.js"></script>
+    <script src="static/kalender.js"></script>
     <script src="static/sync.js"></script>
 </body>
 </html>
