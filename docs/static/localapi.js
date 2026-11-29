@@ -7,7 +7,7 @@
 // =====================================================
 (function () {
     const KUNCI = "myhabit_local_v1";
-    const JADWAL_VALID = ["everyday", "weekday", "once", "per_week", "per_month", "range"];
+    const JADWAL_VALID = ["everyday", "weekday", "once", "per_week", "range"];
     const PRIORITAS_VALID = ["crucial", "important", "normal"];
 
     // ---------- penyimpanan ----------
@@ -69,7 +69,6 @@
         if (!PRIORITAS_VALID.includes(priority)) throw new Gagal(400, "Invalid priority");
 
         let times = null;
-        let timesBulan = null;
         let start = null;
         let end = null;
 
@@ -77,12 +76,6 @@
             times = parseInt(body.times_per_week, 10);
             if (Number.isNaN(times)) throw new Gagal(400, "Times per week must be a number");
             if (times < 1 || times > 7) throw new Gagal(400, "Times per week must be between 1 and 7");
-        }
-
-        if (schedule === "per_month") {
-            timesBulan = parseInt(body.times_per_month, 10);
-            if (Number.isNaN(timesBulan)) throw new Gagal(400, "Times per month must be a number");
-            if (timesBulan < 1 || timesBulan > 31) throw new Gagal(400, "Times per month must be between 1 and 31");
         }
 
         if (schedule === "once") {
@@ -100,7 +93,7 @@
             start = body.start_date;
         }
 
-        return { name, schedule_type: schedule, times_per_week: times, times_per_month: timesBulan, start_date: start, end_date: end, priority };
+        return { name, schedule_type: schedule, times_per_week: times, start_date: start, end_date: end, priority };
     }
 
     // ---------- bentuk data yang dikirim ke halaman (sama dengan Flask) ----------
@@ -110,7 +103,7 @@
         checks.forEach((k) => { if (h.checks[k]) check_times[k] = h.checks[k].slice(11, 16); });
         return {
             id: h.id, name: h.name, schedule_type: h.schedule_type, times_per_week: h.times_per_week,
-            times_per_month: h.times_per_month || null, start_date: h.start_date, end_date: h.end_date, priority: h.priority,
+            start_date: h.start_date, end_date: h.end_date, priority: h.priority,
             archived_at: h.archived_at, sort_order: h.sort_order, stopped_at: h.stopped_at,
             checks, check_times
         };
@@ -119,7 +112,7 @@
     function tampilTodo(t) {
         return {
             id: t.id, name: t.name, schedule_type: t.schedule_type, times_per_week: t.times_per_week,
-            times_per_month: t.times_per_month || null, start_date: t.start_date, end_date: t.end_date, priority: t.priority, habit_id: t.habit_id
+            start_date: t.start_date, end_date: t.end_date, priority: t.priority, habit_id: t.habit_id
         };
     }
 
@@ -258,8 +251,7 @@
             if (aksi === "to-todo") {
                 const todo = {
                     id: idBaru(db, "todo"), name: h.name, schedule_type: h.schedule_type,
-                    times_per_week: h.times_per_week, times_per_month: h.times_per_month || null,
-                    start_date: h.start_date, end_date: h.end_date,
+                    times_per_week: h.times_per_week, start_date: h.start_date, end_date: h.end_date,
                     priority: h.priority, habit_id: h.id
                 };
                 db.todos.push(todo);
@@ -311,7 +303,7 @@
             const t = cari(db.todos, m[1], "To-do not found");
             const fields = {
                 name: t.name, schedule_type: t.schedule_type, times_per_week: t.times_per_week,
-                times_per_month: t.times_per_month || null, start_date: t.start_date, end_date: t.end_date, priority: t.priority
+                start_date: t.start_date, end_date: t.end_date, priority: t.priority
             };
             let habit = t.habit_id ? db.habits.find((h) => h.id === t.habit_id) : null;
             if (habit) Object.assign(habit, fields, { archived_at: null });   // aktifkan lagi habit lamanya
