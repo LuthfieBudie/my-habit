@@ -56,11 +56,16 @@ function formatTanggal(key) {
 }
 
 // ---------- jadwal (sama seperti di script.js dashboard) ----------
+// hari yang jatuh di periode STOP → terkunci (tidak bisa dicentang & tidak dihitung)
+function dijeda(habit, key) {
+    return (habit.jeda || []).some((p) => key >= p.mulai && (!p.selesai || key <= p.selesai));
+}
+
 function isAktif(habit, d) {
     const key = toKey(d);
     if (habit.start_date && key < habit.start_date) return false;
     if (habit.archived_at && key >= habit.archived_at) return false;
-    if (habit.stopped_at && key > habit.stopped_at) return false;
+    if (dijeda(habit, key)) return false;
     return true;
 }
 
@@ -377,7 +382,7 @@ function buatTombol(habit) {
 
     // tidak bisa check-in hari ini?
     let alasan = "";
-    if (habit.stopped_at && key > habit.stopped_at) alasan = "Stopped";
+    if (dijeda(habit, key)) alasan = "Stopped";
     else if (habit.start_date && key < habit.start_date) alasan = `Starts ${formatTanggal(habit.start_date)}`;
     else if (!isTerjadwal(habit, hariIni)) {
         alasan = habit.schedule_type === "once" && habit.start_date > key

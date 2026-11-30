@@ -408,11 +408,17 @@ function habitArsip() {
 
 
 
+
+// hari yang jatuh di periode STOP → terkunci (tidak bisa dicentang & tidak dihitung)
+function dijeda(habit, key) {
+    return (habit.jeda || []).some((p) => key >= p.mulai && (!p.selesai || key <= p.selesai));
+}
+
 function isAktif(habit, d) {
     const key = toKey(d);
     if (habit.start_date && key < habit.start_date) return false;  
     if (habit.archived_at && key >= habit.archived_at) return false; 
-    if (habit.stopped_at && key > habit.stopped_at) return false;     
+    if (dijeda(habit, key)) return false;
     return true;
 }
 
@@ -1026,7 +1032,7 @@ function createHabitRow(habit) {
 
     const stopBtn = document.createElement("button");
     stopBtn.className = "stop-btn";
-    stopBtn.title = habit.stopped_at ? "Resume this habit" : "Stop from tomorrow";
+    stopBtn.title = habit.stopped_at ? "Resume from today" : "Stop from today";
     stopBtn.innerHTML = habit.stopped_at ? IKON_PLAY : IKON_STOP;
     stopBtn.addEventListener("click", () => stopHabit(habit));
 
@@ -1534,8 +1540,8 @@ async function archiveHabit(id) {
 
 async function stopHabit(habit) {
     const pesan = habit.stopped_at
-        ? `Resume "${habit.name}"?`
-        : `Stop "${habit.name}" from tomorrow? Days after today won't be counted.`;
+        ? `Resume "${habit.name}" from today? Stopped days stay locked.`
+        : `Stop "${habit.name}" from today? Today and the next days will be locked and not counted until you resume it.`;
     if (!confirm(pesan)) return;
 
     try {

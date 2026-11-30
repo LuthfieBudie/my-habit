@@ -31,6 +31,25 @@
 
     const idBaru = (db, jenis) => ++db.seq[jenis];
 
+    // ---------- periode STOP habit ----------
+    // jeda = [{ mulai, selesai }]: tanggal di dalam periode dikunci (tidak bisa dicentang & tidak dihitung)
+    // selesai = null → habit masih di-stop sampai sekarang
+    function geserTanggal(key, n) {
+        const [y, m, d] = key.split("-").map(Number);
+        const t = new Date(y, m - 1, d + n);
+        return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+    }
+
+    function jedaHabit(h) {
+        if (Array.isArray(h.jeda)) return h.jeda;
+        // data lama: stopped_at = hari terakhir yang masih aktif
+        return h.stopped_at ? [{ mulai: geserTanggal(h.stopped_at, 1), selesai: null }] : [];
+    }
+
+    function sedangDijeda(h, tanggal) {
+        return jedaHabit(h).some((p) => tanggal >= p.mulai && (!p.selesai || tanggal <= p.selesai));
+    }
+
     // ---------- tanggal & jam (jam perangkat) ----------
     const dua = (n) => String(n).padStart(2, "0");
     const keKey = (d) => `${d.getFullYear()}-${dua(d.getMonth() + 1)}-${dua(d.getDate())}`;
@@ -111,7 +130,7 @@
         return {
             id: h.id, name: h.name, schedule_type: h.schedule_type, times_per_week: h.times_per_week,
             times_per_month: h.times_per_month || null, start_date: h.start_date, end_date: h.end_date, priority: h.priority,
-            archived_at: h.archived_at, sort_order: h.sort_order, stopped_at: h.stopped_at,
+            archived_at: h.archived_at, sort_order: h.sort_order, stopped_at: h.stopped_at, jeda: jedaHabit(h),
             checks, check_times
         };
     }
@@ -254,7 +273,23 @@
                 h.archived_at = null;
                 h.tetap_aktif = true;            // jangan diarsipkan otomatis lagi
             }
-            if (aksi === "stop") h.stopped_at = h.stopped_at ? null : hariIni();
+            if (aksi === "stop") {
+                const hari = hariIni();
+                const jeda = jedaHabit(h).map((p) => ({ ...p }));
+                const berjalan = jeda.find((p) => !p.selesai);
+                if (!berjalan) {
+                    // STOP: dikunci mulai hari ini
+                    jeda.push({ mulai: hari, selesai: null });
+                    h.stopped_at = hari;
+                } else {
+                    // RUN: bisa dicentang lagi mulai hari ini, hari-hari yang di-stop tetap terkunci
+                    const kemarin = geserTanggal(hari, -1);
+                    if (berjalan.mulai > kemarin) jeda.splice(jeda.indexOf(berjalan), 1);   // stop & run di hari yang sama = batal
+                    else berjalan.selesai = kemarin;
+                    h.stopped_at = null;
+                }
+                h.jeda = jeda;
+            }
             if (aksi === "to-todo") {
                 const todo = {
                     id: idBaru(db, "todo"), name: h.name, schedule_type: h.schedule_type,
@@ -270,7 +305,7 @@
                 const tanggal = body.date;
                 if (!tanggalValid(tanggal)) throw new Gagal(400, "Date must be in YYYY-MM-DD format");
                 if (tanggal > hariIni()) throw new Gagal(400, "You can't check a future date");
-                if (h.stopped_at && tanggal > h.stopped_at) throw new Gagal(400, "This habit has been stopped");
+                if (sedangDijeda(h, tanggal)) throw new Gagal(400, "This habit was stopped on this day");
                 setCentang(h, tanggal, !(tanggal in h.checks), sekarang());
             }
             return selesai(200, tampilHabit(h));
@@ -281,7 +316,7 @@
             if (tanggal > hariIni()) throw new Gagal(400, "You can't check a future date");
             const h = cari(db.habits, m[1], "Habit not found");
             const done = !!body.done;
-            if (done && h.stopped_at && tanggal > h.stopped_at) throw new Gagal(400, "This habit has been stopped");
+            if (done && sedangDijeda(h, tanggal)) throw new Gagal(400, "This habit was stopped on this day");
             setCentang(h, tanggal, done, bacaWaktu(body.at));
             return selesai(200, tampilHabit(h));
         }
